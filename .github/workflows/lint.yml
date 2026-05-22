@@ -1,0 +1,79 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  markdown-lint:
+    name: Markdownlint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run markdownlint-cli2
+        uses: DavidAnson/markdownlint-cli2-action@v18
+        with:
+          globs: |
+            **/*.md
+            !node_modules/**
+
+  skill-frontmatter-check:
+    name: Skill frontmatter required keys
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pyyaml
+        run: pip install pyyaml
+
+      - name: Verify required frontmatter keys
+        run: |
+          set -e
+          REQUIRED='name description category triggers license author'
+          for f in skills/*/SKILL.md; do
+            echo "Checking $f"
+            FM=$(awk '/^---$/{f=!f; next} f' "$f")
+            MISSING=""
+            for key in $REQUIRED; do
+              if ! echo "$FM" | grep -qE "^${key}\s*:"; then
+                MISSING="$MISSING $key"
+              fi
+            done
+            if [ -n "$MISSING" ]; then
+              echo "  ✗ MISSING keys:$MISSING"
+              exit 1
+            fi
+            echo "  ✓ OK"
+          done
+
+  references-link-check:
+    name: References link check (body links exist)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify references/ links from SKILL.md
+        run: |
+          set -e
+          for f in skills/*/SKILL.md; do
+            DIR=$(dirname "$f")
+            REFS=$(grep -oE 'references/[a-z0-9-]+\.md' "$f" || true)
+            for r in $REFS; do
+              if [ ! -f "$DIR/$r" ]; then
+                echo "✗ Broken reference link in $f → $DIR/$r"
+                exit 1
+              fi
+            done
+          done
+          echo "All references links resolve."
